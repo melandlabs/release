@@ -152,10 +152,11 @@ jobs:
         # uses, and the build needs every spare gigabyte. See the script for
         # what it prunes and for the MIN_FREE_GB guard.
         #
-        # A no-op on the self-hosted EC2 Mac: that image ships no Xcodes and
-        # no simulator runtimes, and its 200 GB root volume clears the
-        # MIN_FREE_GB guard on its own. The step stays because the guard is
-        # the thing that turns a slow build into a clear error.
+        # On the self-hosted EC2 Mac the Xcode and simulator pruning is a
+        # no-op -- that image ships neither -- but the runner's own
+        # diagnostic logs are not: 19 GB of them on 2026-12-01 filled the
+        # 200 GB volume to 88% and stopped the job at the MIN_FREE_GB guard.
+        # The script prunes them.
         run: bash scripts/free-macos-build-disk.sh
 
       - name: Clone alloomi source code (main branch)
