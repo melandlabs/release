@@ -2595,9 +2595,23 @@ jobs:
         # Finds the archive placed by the step above and verifies its pinned
         # SHA256; only falls back to downloading when it is absent.
         ./scripts/meeting-media-probe/prepare-windows-sdk.ps1
-        # Always install: Get-Command found a pkg-config on the runner that
-        # cargo's pkg-config crate could not run, so the build failed.
-        choco install -y --no-progress pkgconfiglite
+
+    - name: Install pkg-config for the meeting media build
+      # The meeting media runtime links glib through glib-sys, whose build
+      # script shells out to pkg-config. Chocolatey used to provide it, but
+      # the community feed 504s often enough to break the build (2026-11-30),
+      # and Chocolatey does not fail the step when that happens, so the build
+      # died minutes later inside glib-sys with "The pkg-config command could
+      # not be found". Fetch the pinned binary from a release asset, verify
+      # its checksum, and check that it answers the query cargo runs before
+      # the expensive build starts.
+      if: hashFiles('alloomi/apps/web/scripts/build-meeting-media.mjs') != ''
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        ./scripts/install-windows-pkg-config.ps1 `
+          -SdkPkgConfigPath 'alloomi/.local-dev/gstreamer/sdk/lib/pkgconfig'
 
     - name: Build Tauri app (Windows)
       working-directory: ./alloomi/apps/web
