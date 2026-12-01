@@ -82,6 +82,19 @@ add "$HOME"/Library/Caches/Homebrew \
     "$HOME"/Library/Caches/CocoaPods \
     "$HOME"/.cocoapods
 
+# The self-hosted EC2 Mac runner keeps its diagnostic logs under the runner
+# directory: 19 GB on 2026-12-01, and the only thing on that machine that
+# grows without a build to show for it. It is what pushed the volume to 88%
+# and stopped the job at the MIN_FREE_GB guard below -- the EC2 Mac image
+# ships no extra Xcodes and no simulator runtimes, so the prune list above
+# had nothing to remove there. Keep the last day of logs for debugging and
+# drop the rest.
+RUNNER_DIAG="$HOME/actions-runner/_diag"
+if [ -d "$RUNNER_DIAG" ]; then
+  echo "free-macos-build-disk: pruning runner diagnostics older than a day in $RUNNER_DIAG"
+  find "$RUNNER_DIAG" -type f -mtime +1 -delete
+fi
+
 before="$(free_gb)"
 echo "free-macos-build-disk: $MOUNT has ${before} GB free, pruning ${#targets[@]} path(s)"
 
