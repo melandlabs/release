@@ -2614,6 +2614,18 @@ jobs:
         ./scripts/install-windows-pkg-config.ps1 `
           -SdkPkgConfigPath 'alloomi/.local-dev/gstreamer/sdk/lib/pkgconfig'
 
+    - name: Pre-fetch the NSIS toolchain
+      # Tauri's Windows bundler downloads the NSIS toolchain itself, in one
+      # shot, right before it packages the installer -- which is after the
+      # seven minutes of Rust and Next.js compilation. The download is
+      # checksum-verified and nothing retries it, so a single truncated
+      # response costs the whole build ("failed to bundle project hash
+      # mismatch of downloaded file", 2026-12-01). Fetch the pinned archive
+      # here instead, with retries and the same SHA1 Tauri checks, so a
+      # flaky CDN response costs seconds instead of the build.
+      shell: pwsh
+      run: ./scripts/prepare-nsis-toolchain.ps1
+
     - name: Build Tauri app (Windows)
       working-directory: ./alloomi/apps/web
       shell: bash
