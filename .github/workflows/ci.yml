@@ -1637,7 +1637,12 @@ jobs:
         # fine but cannot record.
         if: hashFiles('alloomi/apps/web/scripts/build-meeting-media.mjs') != ''
         run: |
-          RUNTIME="$TAURI_BUNDLE_DIR/macos/Alloomi.app/Contents/Resources/resources/meeting-media"
+          # The CN bundle ships as "Alloomi CN.app" (different productName);
+          # ALLOOMI_REGION is the job env set at dispatch. Mirrors the arm64
+          # job's verify step, which already switched on the region.
+          APP_DIR_NAME="Alloomi.app"
+          if [ "$ALLOOMI_REGION" = "cn" ]; then APP_DIR_NAME="Alloomi CN.app"; fi
+          RUNTIME="$TAURI_BUNDLE_DIR/macos/$APP_DIR_NAME/Contents/Resources/resources/meeting-media"
           test -x "$RUNTIME/bin/alloomi-meeting-media" && test -f "$RUNTIME/manifest.json"
           codesign --verify --strict --verbose=2 "$RUNTIME/bin/alloomi-meeting-media"
 
