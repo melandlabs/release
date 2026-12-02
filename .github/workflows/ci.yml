@@ -1721,7 +1721,9 @@ jobs:
         if: env.SKIP_SIGNING != 'true'
         run: |
           set -e
-          APP_BUNDLE="$TAURI_BUNDLE_DIR/macos/Alloomi.app"
+          APP_DIR_NAME="Alloomi.app"
+          if [ "$ALLOOMI_REGION" = "cn" ]; then APP_DIR_NAME="Alloomi CN.app"; fi
+          APP_BUNDLE="$TAURI_BUNDLE_DIR/macos/$APP_DIR_NAME"
           codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
           echo "✅ App bundle signatures verified"
 
@@ -1732,8 +1734,10 @@ jobs:
           APPLE_SIGNING_IDENTITY: "${{ secrets.ED_APPLE_SIGNING_IDENTITY }}"
         run: |
           set -e
+          APP_DIR_NAME="Alloomi.app"
+          if [ "$ALLOOMI_REGION" = "cn" ]; then APP_DIR_NAME="Alloomi CN.app"; fi
 
-          APP_BUNDLE="$TAURI_BUNDLE_DIR/macos/Alloomi.app"
+          APP_BUNDLE="$TAURI_BUNDLE_DIR/macos/$APP_DIR_NAME"
           DMG_DIR="$TAURI_BUNDLE_DIR/dmg"
           SRC_TAURI="./alloomi/apps/web/src-tauri"
           mkdir -p "$DMG_DIR"
