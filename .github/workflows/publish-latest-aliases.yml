@@ -1,0 +1,137 @@
+name: Publish Versionless Latest Download Aliases
+
+# Copies the versioned release assets of a published version to their
+# versionless aliases (Alloomi_macOS_aarch64.dmg and friends), which is what
+# the website links to.
+#
+# Why this is a separate workflow: the aliases are refreshed automatically at
+# the end of every publish (cn-publish.yml / r2-upload.yml), but they also
+# have to be seeded once for the versions that were published before the
+# aliases existed -- and re-published if a publish was interrupted between the
+# asset upload and the alias copy. This workflow is that repair path: it
+# copies inside the bucket, so it needs no CI artifacts and no build.
+#
+# The website must not be switched to the versionless links before the
+# aliases for the current version exist, or the download button 404s.
+#
+# Manual only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Which release channel to alias. "cn" is the China channel (download.alloomi.cn, Tencent COS), "intl" is the international channel (Cloudflare R2).'
+        required: true
+        type: choice
+        options:
+          - cn
+          - intl
+        default: cn
+      version:
+        description: 'Version to alias (optional, defaults to the version in the channel manifest)'
+        required: false
+        type: string
+      prefix:
+        description: 'Asset name prefix of the distribution, without the trailing separator. The standard client asks for Alloomi_<version>_...; the Outlook China customer variant asks for Alloomi_outlook_china_<version>_...'
+        required: true
+        type: choice
+        options:
+          - Alloomi
+          - Alloomi_outlook_china
+        default: Alloomi
+      manifest:
+        description: 'Manifest to read the version from when no version is given'
+        required: false
+        type: string
+        default: release.json
+      require_all_platforms:
+        description: 'Fail unless all five platform assets exist and were aliased. On by default for the standard distribution, whose set is complete; the customer variant ships a partial set.'
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  publish-aliases:
+    # The copy happens inside the bucket, so the runner only issues the API
+    # calls -- no artifact download, no build, no region-specific runner.
+    runs-on: ubuntu-22.04
+    env:
+      AWS_EC2_METADATA_DISABLED: true
+      AWS_MAX_ATTEMPTS: "10"
+      AWS_RETRY_MODE: adaptive
+    steps:
+      - name: Resolve channel
+        id: channel
+        run: |
+          set -euo pipefail
+          case "${{ inputs.channel }}" in
+            cn)
+              echo "bucket=${{ vars.CN_COS_BUCKET }}" >> $GITHUB_OUTPUT
+              echo "endpoint=https://cos.${{ vars.CN_COS_REGION }}.myqcloud.com" >> $GITHUB_OUTPUT
+              echo "region=${{ vars.CN_COS_REGION }}" >> $GITHUB_OUTPUT
+              echo "origin=${{ vars.CN_DOWNLOAD_ORIGIN }}" >> $GITHUB_OUTPUT
+              ;;
+            intl)
+              echo "bucket=${{ vars.R2_BUCKET }}" >> $GITHUB_OUTPUT
+              echo "endpoint=https://${{ vars.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com" >> $GITHUB_OUTPUT
+              echo "region=auto" >> $GITHUB_OUTPUT
+              # The public dev subdomain of the bucket (pub-<id>.r2.dev). It is
+              # not derivable from the account id, so it lives in a variable.
+              echo "origin=${{ vars.R2_PUBLIC_ORIGIN }}" >> $GITHUB_OUTPUT
+              ;;
+            *) echo "ERROR: unknown channel"; exit 1 ;;
+          esac
+          echo "resolved ${{ inputs.channel }} -> bucket ${{ steps.channel.outputs.bucket }}"
+
+      - name: Publish the aliases
+        env:
+          AWS_ACCESS_KEY_ID: ${{ (inputs.channel == 'cn') && secrets.COS_SECRET_ID || secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ (inputs.channel == 'cn') && secrets.COS_SECRET_KEY || secrets.R2_SECRET_ACCESS_KEY }}
+          BUCKET: ${{ steps.channel.outputs.bucket }}
+          ENDPOINT: ${{ steps.channel.outputs.endpoint }}
+          REGION: ${{ steps.channel.outputs.region }}
+          PREFIX: ${{ inputs.prefix }}
+          MANIFEST: ${{ inputs.manifest }}
+          VERSION: ${{ inputs.version }}
+          REQUIRE_ALL: ${{ (inputs.require_all_platforms && inputs.prefix == 'Alloomi') && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          # Virtual-host addressing: COS rejects path-style requests to this
+          # bucket outright (PathStyleDomainForbidden). The bucket name carries
+          # no dot, so the virtual-host form cannot break the TLS wildcard.
+          aws configure set default.s3.addressing_style virtual
+          args=(--bucket "$BUCKET" --prefix "$PREFIX" --endpoint-url "$ENDPOINT"
+                --region "$REGION" --manifest "$MANIFEST")
+          if [ -n "$VERSION" ]; then
+            args+=(--version "$VERSION")
+          fi
+          if [ "$REQUIRE_ALL" = "true" ]; then
+            args+=(--require-all)
+          fi
+          bash scripts/publish-latest-aliases.sh "${args[@]}"
+
+      - name: Verify the aliases at the public origin
+        env:
+          PREFIX: ${{ inputs.prefix }}
+          ORIGIN: ${{ steps.channel.outputs.origin }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ORIGIN" ]; then
+            echo "no public origin configured for this channel -- skipping the origin check"
+            exit 0
+          fi
+          case "$PREFIX" in
+            *_ ) ;;
+            *  ) PREFIX="${PREFIX}_" ;;
+          esac
+          # The bucket listing above only proves the objects exist; this proves
+          # the origin a visitor actually downloads from serves them.
+          for suffix in macOS_aarch64.dmg macOS_amd64.dmg linux_amd64.deb linux_aarch64.deb windows_amd64.exe; do
+            url="${ORIGIN}/${PREFIX}${suffix}"
+            code=$(curl -s -o /dev/null -w '%{http_code}' -I "$url")
+            echo "HEAD $url -> $code"
+            if [ "$code" != "200" ]; then
+              echo "ERROR: the alias is not reachable at the public origin"
+              exit 1
+            fi
+          done

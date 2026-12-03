@@ -318,6 +318,30 @@ jobs:
           aws s3 cp latest.json "s3://${{ vars.R2_BUCKET }}/latest.json" --endpoint-url "$R2_ENDPOINT" --region auto
           aws s3 cp latest.json "s3://${{ vars.R2_BUCKET }}/release.json" --endpoint-url "$R2_ENDPOINT" --region auto
 
+      - name: Publish the versionless latest aliases
+        # The website links to the versionless aliases (Alloomi_macOS_aarch64.dmg
+        # and friends) so that a page opened before the release still
+        # downloads the current build. The copy happens inside the bucket, so
+        # it costs no egress.
+        #
+        # It follows the same rule as the manifest: only a standard publish
+        # that moves the version pointer may move the alias, and the alias is
+        # moved after the manifest so a website-only failure never blocks the
+        # client-facing publish.
+        if: inputs.update_latest && inputs.variant == 'standard'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: true
+        run: |
+          set -euo pipefail
+          bash scripts/publish-latest-aliases.sh \
+            --bucket "${{ vars.R2_BUCKET }}" \
+            --prefix "${{ steps.names.outputs.name_prefix }}" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --region auto
+
       - name: Verify bucket listing
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -325,3 +349,23 @@ jobs:
           AWS_EC2_METADATA_DISABLED: true
         run: |
           aws s3 ls "s3://${{ vars.R2_BUCKET }}/" --endpoint-url "$R2_ENDPOINT" --region auto | grep "${{ steps.meta.outputs.version }}"
+
+      - name: Verify the versionless aliases at the public origin
+        # The bucket listing only proves the objects exist. The aliases are
+        # what the website links to, so they have to be reachable without
+        # credentials at the origin a visitor downloads from.
+        if: inputs.update_latest && inputs.variant == 'standard' && vars.R2_PUBLIC_ORIGIN != ''
+        env:
+          PREFIX: ${{ steps.names.outputs.name_prefix }}
+        run: |
+          set -euo pipefail
+          ORIGIN="${{ vars.R2_PUBLIC_ORIGIN }}"
+          for suffix in macOS_aarch64.dmg macOS_amd64.dmg linux_amd64.deb linux_aarch64.deb windows_amd64.exe; do
+            url="${ORIGIN%/}/${PREFIX}${suffix}"
+            code=$(curl -s -o /dev/null -w '%{http_code}' -I "$url")
+            echo "HEAD $url -> $code"
+            if [ "$code" != "200" ]; then
+              echo "ERROR: the versionless alias is not reachable at the public origin"
+              exit 1
+            fi
+          done
