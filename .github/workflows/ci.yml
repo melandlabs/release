@@ -180,6 +180,16 @@ jobs:
             # against the remote refs first -- "git fetch origin <abbrev>"
             # fails with "couldn't find remote ref" and costs a CI cycle.
             want="${{ inputs.commit_sha }}"
+            # A full 40-character object name is fetched directly: GitHub enables
+            # allowAnySHA1InWant, so any commit reachable from the branch builds
+            # even after main has moved past it (the old resolution below only
+            # matched ref tips and failed once main moved on).
+            if [ "${#want}" -eq 40 ]; then
+              git fetch --depth 1 origin "$want"
+              git checkout --detach "$want"
+              echo "Commit: $(git log -1 --oneline)"
+              exit 0
+            fi
             resolved=$(git ls-remote origin "refs/heads/*" "refs/tags/*" \
               | awk -v want="$want" 'index($1, want) == 1 { print $1 "\t" $2 }')
             count=$(printf '%s\n' "$resolved" | grep -c . || true)
@@ -1129,6 +1139,16 @@ jobs:
             # against the remote refs first -- "git fetch origin <abbrev>"
             # fails with "couldn't find remote ref" and costs a CI cycle.
             want="${{ inputs.commit_sha }}"
+            # A full 40-character object name is fetched directly: GitHub enables
+            # allowAnySHA1InWant, so any commit reachable from the branch builds
+            # even after main has moved past it (the old resolution below only
+            # matched ref tips and failed once main moved on).
+            if [ "${#want}" -eq 40 ]; then
+              git fetch --depth 1 origin "$want"
+              git checkout --detach "$want"
+              echo "Commit: $(git log -1 --oneline)"
+              exit 0
+            fi
             resolved=$(git ls-remote origin "refs/heads/*" "refs/tags/*" \
               | awk -v want="$want" 'index($1, want) == 1 { print $1 "\t" $2 }')
             count=$(printf '%s\n' "$resolved" | grep -c . || true)
