@@ -60,6 +60,11 @@ jobs:
       AWS_MAX_ATTEMPTS: "10"
       AWS_RETRY_MODE: adaptive
     steps:
+      - name: Check out the repository
+        # The copy itself lives in the repository (scripts/publish-latest-aliases.sh),
+        # so the runner needs the sources.
+        uses: actions/checkout@v4
+
       - name: Resolve channel
         id: channel
         run: |
