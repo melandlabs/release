@@ -124,6 +124,19 @@ jobs:
             *  ) PREFIX="${PREFIX}_" ;;
           esac
           echo "prefix=$PREFIX" >> $GITHUB_OUTPUT
+          # The versionless aliases are per channel: one bucket carries the
+          # stable, beta and nightly manifests, and each of them has to keep
+          # its own alias (Alloomi_<suffix>, Alloomi_beta_<suffix>,
+          # Alloomi_nightly_<suffix>). Without the channel in the name, a
+          # nightly publish would move the stable alias and every visitor of
+          # the website would be offered a nightly build.
+          case "$MANIFEST" in
+            release.json)         ALIAS_SUFFIX="" ;;
+            release-beta.json)    ALIAS_SUFFIX="_beta" ;;
+            release-nightly.json) ALIAS_SUFFIX="_nightly" ;;
+            *) echo "ERROR: unknown manifest '$MANIFEST'"; exit 1 ;;
+          esac
+          echo "alias_prefix=${PREFIX}${ALIAS_SUFFIX}" >> $GITHUB_OUTPUT
           echo "channel=${{ inputs.channel }}" >> $GITHUB_OUTPUT
 
       - name: Download CI artifacts
@@ -408,6 +421,58 @@ jobs:
           aws s3 cp "$MANIFEST" "s3://${{ vars.CN_COS_BUCKET }}/$MANIFEST" \
             --endpoint-url "$COS_ENDPOINT" --region "${{ vars.CN_COS_REGION }}"
 
+      - name: Publish the versionless latest aliases
+        # The website links to the versionless aliases (Alloomi_macOS_aarch64.dmg
+        # and friends) so that a page opened before the release still
+        # downloads the current build. The copy happens inside the bucket, so
+        # it costs no egress and no runner bandwidth.
+        #
+        # It runs after the manifest on purpose: a website-only step must not
+        # block the client-facing publish, and an alias that lags one release
+        # only means the website offers the previous build until the next
+        # publish (or the repair workflow) moves it.
+        if: ${{ inputs.target == 'cos' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.COS_SECRET_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.COS_SECRET_KEY }}
+          AWS_EC2_METADATA_DISABLED: true
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+          aws configure set default.s3.addressing_style virtual
+          bash scripts/publish-latest-aliases.sh \
+            --bucket "${{ vars.CN_COS_BUCKET }}" \
+            --prefix "${{ steps.names.outputs.prefix }}" \
+            --alias-prefix "${{ steps.names.outputs.alias_prefix }}" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --endpoint-url "$COS_ENDPOINT" \
+            --region "${{ vars.CN_COS_REGION }}"
+
+      - name: Publish the versionless latest aliases on the box
+        # The box publishes into the directory Caddy serves at
+        # download.alloomi.cn. Symlinks instead of copies: the versioned
+        # artifacts are already there, and a symlink points at them without a
+        # second copy of 1.5 GB on the disk.
+        if: ${{ inputs.target == 'box' }}
+        env:
+          PUBLISH_DIR: ${{ vars.CN_PUBLISH_DIR || '/opt/oo/downloads' }}
+          PREFIX: ${{ steps.names.outputs.prefix }}
+          ALIAS_PREFIX: ${{ steps.names.outputs.alias_prefix }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          for suffix in macOS_aarch64.dmg macOS_amd64.dmg linux_amd64.deb linux_aarch64.deb windows_amd64.exe; do
+            src="${PREFIX}${VERSION}_${suffix}"
+            dst="${ALIAS_PREFIX}${suffix}"
+            if [ ! -f "$PUBLISH_DIR/$src" ]; then
+              echo "skipping $dst (no $src)"
+              continue
+            fi
+            ln -sfn "$src" "$PUBLISH_DIR/$dst"
+            echo "aliased $dst -> $src"
+          done
+
       - name: Verify the published files
         if: ${{ inputs.target == 'cos' }}
         env:
@@ -443,6 +508,7 @@ jobs:
           MANIFEST: ${{ steps.names.outputs.manifest }}
           VERSION: ${{ steps.meta.outputs.version }}
           PREFIX: ${{ steps.names.outputs.prefix }}
+          ALIAS_PREFIX: ${{ steps.names.outputs.alias_prefix }}
           ORIGIN: ${{ vars.CN_DOWNLOAD_ORIGIN }}
         run: |
           set -euo pipefail
@@ -475,3 +541,19 @@ jobs:
             exit 1
           fi
           echo "verified $PUBLISHED published asset(s) at ${ORIGIN}"
+
+          # The versionless aliases have to be reachable too: they are what
+          # the website links to, so a publish that leaves them behind hands
+          # every visitor the previous build.
+          ALIASES=0
+          for suffix in macOS_aarch64.dmg macOS_amd64.dmg linux_amd64.deb linux_aarch64.deb windows_amd64.exe; do
+            alias_name="${ALIAS_PREFIX}${suffix}"
+            code=$(curl -s -o /dev/null -w '%{http_code}' -I "${ORIGIN}/${alias_name}")
+            echo "HEAD ${ORIGIN}/${alias_name} -> $code"
+            if [ "$code" != "200" ]; then
+              echo "ERROR: the versionless alias is not reachable at the public origin"
+              exit 1
+            fi
+            ALIASES=$((ALIASES + 1))
+          done
+          echo "verified $ALIASES versionless alias(es) at ${ORIGIN}"
