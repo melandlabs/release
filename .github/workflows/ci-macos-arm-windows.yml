@@ -1,8 +1,8 @@
 name: CI Alloomi (macOS arm64 + Windows)
 
 # Manual build of the two platforms we ship most often. The jobs themselves
-# stay in ci.yml; this file only selects them. Push and the daily schedule
-# still run the full five-platform ci.yml.
+# stay in ci.yml; this file only selects them. Dispatching the full
+# five-platform ci.yml still builds every platform.
 on:
   workflow_dispatch:
     inputs:

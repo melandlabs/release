@@ -1,14 +1,12 @@
 name: CI Alloomi (Main Branch)
 
 on:
-  # No `push` trigger: merging a pull request into main must not start a
-  # release build. A build runs when it is dispatched (that is how both
-  # release channels are produced -- cn-publish.yml and r2-upload.yml read
-  # the artifacts of a dispatched ci.yml run) or when the daily cron fires.
-  # A change that touches nothing but the publish scripts therefore costs
-  # no 5-platform build.
-  schedule:
-    - cron: '0 13 * * *'
+  # No `push` and no `schedule` trigger: merging a pull request into main
+  # must not start a release build, and there is no nightly build anymore.
+  # A build runs when it is dispatched (that is how both release channels
+  # are produced -- cn-publish.yml and r2-upload.yml read the artifacts of
+  # a dispatched ci.yml run). A change that touches nothing but the publish
+  # scripts therefore costs no 5-platform build.
   workflow_dispatch:
     inputs:
       commit_sha:
@@ -78,8 +76,8 @@ on:
         default: intl
 
 env:
-  # The build is dispatched explicitly, so a re-run is a dispatch (or the
-  # daily cron), not a bump of this file.
+  # The build is dispatched explicitly, so a re-run is a dispatch,
+  # not a bump of this file.
   NODE_VERSION: '22.14'
   RUST_VERSION: '1.93'
   ALLOOMI_REPO: 'melandlabs/alloomi'
@@ -93,8 +91,7 @@ env:
   #     installer metadata that are OS-level state),
   #   - the Rust build compiles ALLOOMI_REGION in, so the installed binary
   #     defaults to the region's data root and update channel.
-  # `inputs` is empty for the push and schedule triggers, so the fallback
-  # keeps those on the international build.
+  # The `|| 'intl'` fallback covers a caller that passes no region input.
   ALLOOMI_REGION: ${{ inputs.alloomi_region || 'intl' }}
 
 jobs:
