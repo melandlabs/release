@@ -1,0 +1,64 @@
+# Emergency rollback for the intl stable download channel on R2.
+#
+# r2-upload.yml (standard + update_latest) flips latest.json / release.json
+# and uploads the versioned installers in one go. When a publish has to be
+# withdrawn, this workflow restores both manifests to a given version and
+# optionally deletes the versioned installer objects, using the same R2
+# credentials — no local Cloudflare access required.
+#
+# Dispatch-only by design: it must never run on push/schedule.
+
+name: Rollback R2 Stable Manifest
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to point latest.json / release.json back at (e.g. 0.6.17)'
+        required: true
+        type: string
+      delete_files:
+        description: 'Also delete installer objects for delete_version (Alloomi_<delete_version>_*)'
+        required: false
+        type: boolean
+        default: false
+      delete_version:
+        description: 'Version prefix of the installer objects to delete (e.g. 0.7.0)'
+        required: false
+        type: string
+
+env:
+  R2_ENDPOINT: https://${{ vars.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+
+jobs:
+  rollback:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Restore latest.json and release.json
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: true
+        run: |
+          set -euo pipefail
+          printf '{\n  "version": "%s"\n}\n' "${{ inputs.version }}" > latest.json
+          cat latest.json
+          aws s3 cp latest.json "s3://${{ vars.R2_BUCKET }}/latest.json" --endpoint-url "$R2_ENDPOINT" --region auto
+          aws s3 cp latest.json "s3://${{ vars.R2_BUCKET }}/release.json" --endpoint-url "$R2_ENDPOINT" --region auto
+          echo "manifests restored to ${{ inputs.version }}"
+
+      - name: Delete versioned installer objects
+        if: ${{ inputs.delete_files && inputs.delete_version != '' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: true
+        run: |
+          set -euo pipefail
+          aws s3 rm "s3://${{ vars.R2_BUCKET }}" --recursive \
+            --exclude "*" \
+            --include "Alloomi_${{ inputs.delete_version }}_*" \
+            --endpoint-url "$R2_ENDPOINT" --region auto
+          echo "deleted Alloomi_${{ inputs.delete_version }}_* from ${{ vars.R2_BUCKET }}"
