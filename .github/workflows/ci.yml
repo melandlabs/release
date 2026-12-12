@@ -1044,6 +1044,11 @@ jobs:
 
       - name: Upload CI DMG
         uses: actions/upload-artifact@v7
+        # Build outputs only need to live until the publish step reads
+        # them (same day). The org Actions storage quota is small and a
+        # 90-day default retention (4 GB of installers per build) blew
+        # through it on 2026-12-11, deadlocking every staging deploy.
+        retention-days: 7
         with:
           # archive: false keeps GitHub from wrapping the DMG in a zip.
           #
@@ -1945,6 +1950,11 @@ jobs:
 
       - name: Upload CI Intel DMG
         uses: actions/upload-artifact@v7
+        # Build outputs only need to live until the publish step reads
+        # them (same day). The org Actions storage quota is small and a
+        # 90-day default retention (4 GB of installers per build) blew
+        # through it on 2026-12-11, deadlocking every staging deploy.
+        retention-days: 7
         with:
           # archive: false → the DMG is served raw instead of zipped; see the
           # "Upload CI DMG" step in the macOS arm64 job for why Chrome blocks
@@ -2356,6 +2366,11 @@ jobs:
 
     - name: Upload CI Linux binary
       uses: actions/upload-artifact@v7
+      # Build outputs only need to live until the publish step reads
+      # them (same day). The org Actions storage quota is small and a
+      # 90-day default retention (4 GB of installers per build) blew
+      # through it on 2026-12-11, deadlocking every staging deploy.
+      retention-days: 7
       with:
         # archive: false → the .deb is served raw instead of zipped; see the
         # "Upload CI DMG" step in the macOS arm64 job for why Chrome blocks
@@ -2748,6 +2763,11 @@ jobs:
 
     - name: Upload CI Windows installer
       uses: actions/upload-artifact@v7
+      # Build outputs only need to live until the publish step reads
+      # them (same day). The org Actions storage quota is small and a
+      # 90-day default retention (4 GB of installers per build) blew
+      # through it on 2026-12-11, deadlocking every staging deploy.
+      retention-days: 7
       with:
         # archive: false → the .exe is served raw instead of zipped; see the
         # "Upload CI DMG" step in the macOS arm64 job for why Chrome blocks
@@ -3139,6 +3159,11 @@ jobs:
 
     - name: Upload CI Linux ARM64 binary
       uses: actions/upload-artifact@v7
+      # Build outputs only need to live until the publish step reads
+      # them (same day). The org Actions storage quota is small and a
+      # 90-day default retention (4 GB of installers per build) blew
+      # through it on 2026-12-11, deadlocking every staging deploy.
+      retention-days: 7
       with:
         # archive: false → the .deb is served raw instead of zipped; see the
         # "Upload CI DMG" step in the macOS arm64 job for why Chrome blocks
