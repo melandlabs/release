@@ -1048,8 +1048,8 @@ jobs:
         # them (same day). The org Actions storage quota is small and a
         # 90-day default retention (4 GB of installers per build) blew
         # through it on 2026-12-11, deadlocking every staging deploy.
-        retention-days: 7
         with:
+          retention-days: 7
           # archive: false keeps GitHub from wrapping the DMG in a zip.
           #
           # Chrome's Safe Browsing download protection unpacks a downloaded
@@ -1954,8 +1954,8 @@ jobs:
         # them (same day). The org Actions storage quota is small and a
         # 90-day default retention (4 GB of installers per build) blew
         # through it on 2026-12-11, deadlocking every staging deploy.
-        retention-days: 7
         with:
+          retention-days: 7
           # archive: false → the DMG is served raw instead of zipped; see the
           # "Upload CI DMG" step in the macOS arm64 job for why Chrome blocks
           # a zip that contains a .dmg.
@@ -2370,8 +2370,8 @@ jobs:
       # them (same day). The org Actions storage quota is small and a
       # 90-day default retention (4 GB of installers per build) blew
       # through it on 2026-12-11, deadlocking every staging deploy.
-      retention-days: 7
       with:
+        retention-days: 7
         # archive: false → the .deb is served raw instead of zipped; see the
         # "Upload CI DMG" step in the macOS arm64 job for why Chrome blocks
         # a zip that contains an executable.
@@ -2767,8 +2767,8 @@ jobs:
       # them (same day). The org Actions storage quota is small and a
       # 90-day default retention (4 GB of installers per build) blew
       # through it on 2026-12-11, deadlocking every staging deploy.
-      retention-days: 7
       with:
+        retention-days: 7
         # archive: false → the .exe is served raw instead of zipped; see the
         # "Upload CI DMG" step in the macOS arm64 job for why Chrome blocks
         # a zip that contains an executable.
@@ -3163,8 +3163,8 @@ jobs:
       # them (same day). The org Actions storage quota is small and a
       # 90-day default retention (4 GB of installers per build) blew
       # through it on 2026-12-11, deadlocking every staging deploy.
-      retention-days: 7
       with:
+        retention-days: 7
         # archive: false → the .deb is served raw instead of zipped; see the
         # "Upload CI DMG" step in the macOS arm64 job for why Chrome blocks
         # a zip that contains an executable.
