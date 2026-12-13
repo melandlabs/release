@@ -1,0 +1,89 @@
+name: EC2 Mac disk cleanup
+
+# One-shot maintenance for the self-hosted EC2 Mac runner: the desktop
+# builds leave ~2 GB of Rust target/ residue behind per run (the cleanup
+# in ci.yml only drops bundle/), and the volume has drifted below the
+# 20 GB MIN_FREE_GB guard, so every macOS job fails at its first step.
+#
+# This workflow runs on the same labels the mac jobs use, prunes the
+# known build residue, and reports the before/after free space. Safe to
+# re-run; it deletes nothing outside the runner's own directories and
+# system caches, and it does not touch any in-flight build (if a build
+# is running, it exits without deleting so it cannot race the job).
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ec2-mac-disk-cleanup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    name: prune build residue
+    # Same labels as ci-alloomi-macos-arm64 in ci.yml.
+    runs-on: [self-hosted, macos-arm64]
+    timeout-minutes: 20
+    steps:
+      - name: Show disk before
+        run: df -h /System/Volumes/Data | tail -1
+
+      - name: Abort if a build is running
+        run: |
+          # pgrep -x matches the process name only, so this cannot be
+          # tripped by a shell whose command line mentions the name
+          # (the trap that bit the box's disk-cleanup timer).
+          if pgrep -x "Runner.Worker" >/dev/null || pgrep -x csc >/dev/null; then
+            echo "A build appears to be in progress; not deleting anything."
+            exit 1
+          fi
+
+      - name: Prune build residue
+        run: |
+          set -uo pipefail
+          RUNNER_DIR="${RUNNER_DIRECTORY:-$HOME/actions-runner}"
+
+          # 1) Rust build dirs left by past tauri builds. CI always works in
+          #    _work/<repo>/<repo>/alloomi, so anything under _work is job
+          #    residue; the jobs clean bundle/ themselves but not target/.
+          freed=0
+          if [ -d "$RUNNER_DIR/_work" ]; then
+            while IFS= read -r t; do
+              echo "removing $t"
+              du -sh "$t" 2>/dev/null || true
+              rm -rf "$t"
+            done < <(find "$RUNNER_DIR/_work" -maxdepth 7 -type d -name target \
+                     -path "*/src-tauri/target" 2>/dev/null)
+          fi
+
+          # 2) pnpm store orphans (the store is content-addressed; removing
+          #    it only costs a re-download on the next build).
+          for p in "$HOME/.local/share/pnpm/store" "$HOME/Library/pnpm/store"; do
+            if [ -d "$p" ]; then
+              echo "removing $p"
+              du -sh "$p" 2>/dev/null || true
+              rm -rf "$p"
+            fi
+          done
+
+          # 3) Runner diagnostics older than 6 hours (the build script only
+          #    drops those older than a day; the recent ones still grow).
+          if [ -d "$RUNNER_DIR/_diag" ]; then
+            find "$RUNNER_DIR/_diag" -type f -mmin +360 -delete 2>/dev/null || true
+          fi
+
+          # 4) Build logs from past runs under _work (each job leaves a
+          #    few hundred MB of .next/, standalone traces etc.).
+          if [ -d "$RUNNER_DIR/_work" ]; then
+            find "$RUNNER_DIR/_work" -maxdepth 6 -type d \( \
+              -name .next -o -name node_modules \) 2>/dev/null | while read -r d; do
+              echo "removing $d"
+              rm -rf "$d"
+            done
+          fi
+
+      - name: Show disk after
+        run: df -h /System/Volumes/Data | tail -1
