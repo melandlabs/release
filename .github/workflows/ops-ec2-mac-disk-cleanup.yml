@@ -49,13 +49,16 @@ jobs:
           # 1) Rust build dirs left by past tauri builds. CI always works in
           #    _work/<repo>/<repo>/alloomi, so anything under _work is job
           #    residue; the jobs clean bundle/ themselves but not target/.
+          #    Search depth is high because past checkouts may sit at
+          #    unexpected depths; a wrong hit is impossible since the path
+          #    must end in src-tauri/target.
           freed=0
           if [ -d "$RUNNER_DIR/_work" ]; then
             while IFS= read -r t; do
               echo "removing $t"
               du -sh "$t" 2>/dev/null || true
               rm -rf "$t"
-            done < <(find "$RUNNER_DIR/_work" -maxdepth 7 -type d -name target \
+            done < <(find "$RUNNER_DIR/_work" -maxdepth 10 -type d -name target \
                      -path "*/src-tauri/target" 2>/dev/null)
           fi
 
@@ -83,7 +86,21 @@ jobs:
               echo "removing $d"
               rm -rf "$d"
             done
+            # Stale checkouts of either repo: a fresh clone is always made
+            # by the next job, so the whole _work/<repo> tree is droppable.
+            for repo in release alloomi; do
+              if [ -d "$RUNNER_DIR/_work/$repo" ]; then
+                echo "removing stale checkout $RUNNER_DIR/_work/$repo"
+                du -sh "$RUNNER_DIR/_work/$repo" 2>/dev/null || true
+                rm -rf "$RUNNER_DIR/_work/$repo"
+              fi
+            done
           fi
+
+          # 5) Where is the rest of the 161 GB? Print the top-level layout
+          #    so the next prune can target the real consumers.
+          echo "=== top-level usage on the data volume ==="
+          du -d 1 -h /System/Volumes/Data 2>/dev/null | sort -rh | head -15 || true
 
       - name: Show disk after
         run: df -h /System/Volumes/Data | tail -1
