@@ -97,10 +97,23 @@ jobs:
             done
           fi
 
-          # 5) Where is the rest of the 161 GB? Print the top-level layout
-          #    so the next prune can target the real consumers.
-          echo "=== top-level usage on the data volume ==="
-          du -d 1 -h /System/Volumes/Data 2>/dev/null | sort -rh | head -15 || true
+          # 5) Where is the rest of the disk? The 2026-12-13 survey showed
+          #    ~80 GB of actual files against a 161 GB "used" — the gap is
+          #    APFS local snapshots (Time Machine style), which du cannot
+          #    see but df counts as used. Delete them: on a build runner
+          #    they protect nothing.
+          echo "=== local snapshots before ==="
+          tmutil listlocalsnapshots / 2>/dev/null || true
+          for snap in $(tmutil listlocalsnapshots / 2>/dev/null |
+            sed 's/^com.apple.TimeMachine.//' | sort); do
+            echo "deleting snapshot $snap"
+            tmutil deletelocalsnapshots "$snap" 2>/dev/null || true
+          done
+          # APFS also defers deletes; ask the filesystem to reclaim now.
+          sync
+          sleep 5
 
       - name: Show disk after
-        run: df -h /System/Volumes/Data | tail -1
+        # cd / first: the prune step may have deleted this job's own
+        # working directory, and the step cannot start in a deleted cwd.
+        run: cd / && df -h /System/Volumes/Data | tail -1
