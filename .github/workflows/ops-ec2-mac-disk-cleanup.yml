@@ -110,6 +110,10 @@ jobs:
           #    ~/.local 11G (pnpm store re-grown), plus whatever caches sit
           #    in the user tree. Purge the re-downloadable ones. The 23G
           #    Preboot and 1G VM volumes are OS-managed; leave them.
+          # rm -rf || true: some subdirs are SIP-protected
+          # (com.apple.containermanagerd) and the top dir itself then
+          # refuses deletion too; skip them instead of failing the run and
+          # leaving the rest of the list unprocessed.
           for p in "$HOME/.local/share/pnpm/store" \
                    "$HOME/Library/pnpm/store" \
                    "$HOME/.local/share/pnpm" \
@@ -119,9 +123,18 @@ jobs:
             if [ -d "$p" ]; then
               echo "removing $p"
               du -sh "$p" 2>/dev/null || true
-              rm -rf "$p"
+              rm -rf "$p" 2>/dev/null || true
             fi
           done
+          # The 11G ~/.local was mostly pnpm; if .local is now tiny, drop
+          # the shell entirely (it is rebuilt by the next install step).
+          if [ -d "$HOME/.local" ]; then
+            remain=$(du -sm "$HOME/.local" 2>/dev/null | awk '{print $1}')
+            if [ "${remain:-0}" -lt 200 ]; then
+              echo "removing $HOME/.local (only ${remain}M left)"
+              rm -rf "$HOME/.local" 2>/dev/null || true
+            fi
+          fi
           # Where the remaining GB actually live (informational).
           echo "=== remaining top-level usage ==="
           du -d 1 -h "$HOME" 2>/dev/null | sort -rh | head -10 || true
