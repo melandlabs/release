@@ -98,20 +98,30 @@ jobs:
           fi
 
           # 5) Where is the rest of the disk? The 2026-12-13 survey showed
-          #    ~80 GB of actual files against a 161 GB "used" — the gap is
-          #    APFS local snapshots (Time Machine style), which du cannot
-          #    see but df counts as used. Delete them: on a build runner
-          #    they protect nothing.
-          echo "=== local snapshots before ==="
-          tmutil listlocalsnapshots / 2>/dev/null || true
-          for snap in $(tmutil listlocalsnapshots / 2>/dev/null |
-            sed 's/^com.apple.TimeMachine.//' | sort); do
-            echo "deleting snapshot $snap"
-            tmutil deletelocalsnapshots "$snap" 2>/dev/null || true
-          done
-          # APFS also defers deletes; ask the filesystem to reclaim now.
-          sync
-          sleep 5
+          #    ~80 GB of actual files against a 161 GB "used" df figure and
+          #    NO local snapshots. Remaining suspects: the APFS swap volume
+          #    (/System/Volumes/VM — sleepimage/swapfile can reach tens of
+          #    GB), purgeable space, and per-user caches under /Users.
+          #    Survey them all so the next prune targets the real consumer;
+          #    purgeable/swap cannot be safely rm'd, but swapping the swap
+          #    files off via `kill -9` is not safe either, so this step only
+          #    deletes what is safe and reports the rest.
+          echo "=== VM volume ==="
+          du -sh /System/Volumes/VM 2>/dev/null || true
+          ls -lah /System/Volumes/VM 2>/dev/null | head -8
+          echo "=== update/mobile assets ==="
+          du -sh /System/Volumes/Update 2>/dev/null || true
+          echo "=== preboot ==="
+          du -sh /System/Volumes/Preboot 2>/dev/null || true
+          echo "=== /Users detail ==="
+          du -d 1 -h /Users/ec2-user 2>/dev/null | sort -rh | head -12 || true
+          echo "=== xcode deriveds and caches ==="
+          du -sh ~/Library/Developer 2>/dev/null || true
+          du -sh /Library/Developer 2>/dev/null || true
+          echo "=== system data (cannot be deleted) ==="
+          time find /System/Volumes/Data -xdev -maxdepth 2 -type d 2>/dev/null | wc -l
+          echo "=== snapshots (proper parse) ==="
+          tmutil listlocalsnapshots / 2>/dev/null | grep TimeMachine || echo "(no snapshots)"
 
       - name: Show disk after
         # cd / first: the prune step may have deleted this job's own
