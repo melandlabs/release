@@ -52,6 +52,11 @@ on:
           - Alloomi
           - Alloomi_outlook_china
         default: Alloomi
+      skip_manifest:
+        description: 'Upload the artifacts only: write no channel manifest and move no versionless aliases. Use this to drop files into the bucket (e.g. a two-artifact partial set for a direct download link) without telling any installed client that an update exists.'
+        required: false
+        type: boolean
+        default: false
       require_all_platforms:
         description: 'Fail unless the run produced all five platform artifacts (macOS arm64/amd64, Linux amd64/arm64, Windows). On by default: the CN channel has no fallback source, so a manifest that advertises a version whose asset is missing leaves the clients of that platform with a 404 and no other place to look.'
         required: false
@@ -390,10 +395,16 @@ jobs:
           # there yet would break every client that checks in during the
           # publish. The manifest is written to a temporary file and moved
           # into place, so a reader never sees a half-written file.
+          # skip_manifest: files only, no channel move.
           for f in artifacts/*; do
             install -m 644 "$f" "$PUBLISH_DIR/$(basename "$f")"
             echo "published $(basename "$f")"
           done
+          if [ "${{ inputs.skip_manifest }}" = "true" ]; then
+            echo "skip_manifest: not writing $MANIFEST"
+            ls -la "$PUBLISH_DIR"
+            exit 0
+          fi
           printf '{\n  "version": "%s"\n}\n' "$VERSION" > "$PUBLISH_DIR/$MANIFEST.tmp"
           mv "$PUBLISH_DIR/$MANIFEST.tmp" "$PUBLISH_DIR/$MANIFEST"
           echo "published $MANIFEST (version $VERSION)"
@@ -402,8 +413,9 @@ jobs:
       - name: Publish the channel manifest
         # The client reads the version out of this file and constructs the
         # asset name from it, so the manifest and the uploaded files have to
-        # carry the same version string.
-        if: ${{ inputs.target == 'cos' }}
+        # carry the same version string. Skipped by skip_manifest: a
+        # files-only publish must not move any client's update channel.
+        if: ${{ inputs.target == 'cos' && inputs.skip_manifest != true }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.COS_SECRET_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.COS_SECRET_KEY }}
@@ -431,7 +443,7 @@ jobs:
         # block the client-facing publish, and an alias that lags one release
         # only means the website offers the previous build until the next
         # publish (or the repair workflow) moves it.
-        if: ${{ inputs.target == 'cos' }}
+        if: ${{ inputs.target == 'cos' && inputs.skip_manifest != true }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.COS_SECRET_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.COS_SECRET_KEY }}
@@ -454,7 +466,7 @@ jobs:
         # download.alloomi.cn. Symlinks instead of copies: the versioned
         # artifacts are already there, and a symlink points at them without a
         # second copy of 1.5 GB on the disk.
-        if: ${{ inputs.target == 'box' }}
+        if: ${{ inputs.target == 'box' && inputs.skip_manifest != true }}
         env:
           PUBLISH_DIR: ${{ vars.CN_PUBLISH_DIR || '/opt/oo/downloads' }}
           PREFIX: ${{ steps.names.outputs.prefix }}
