@@ -57,6 +57,12 @@ jobs:
       actions: read
       contents: read
     steps:
+      - name: Check out the repository
+        # The versionless-alias step runs scripts/publish-latest-aliases.sh
+        # from the repo; without a checkout that step dies with 127 and the
+        # website keeps serving the previous release's installers.
+        uses: actions/checkout@v4
+
       - name: Resolve run ID and naming
         id: names
         run: |
