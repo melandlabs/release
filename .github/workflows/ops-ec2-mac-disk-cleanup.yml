@@ -126,14 +126,15 @@ jobs:
               rm -rf "$p" 2>/dev/null || true
             fi
           done
-          # The 11G ~/.local was mostly pnpm; if .local is now tiny, drop
-          # the shell entirely (it is rebuilt by the next install step).
+          # ~/.local held 11G across builds; every entry in it is a
+          # package/tool store or cache that the next install re-fetches.
+          # Print the second level first, then remove the whole directory:
+          # nothing in ~/.local is needed to run the runner itself.
           if [ -d "$HOME/.local" ]; then
-            remain=$(du -sm "$HOME/.local" 2>/dev/null | awk '{print $1}')
-            if [ "${remain:-0}" -lt 200 ]; then
-              echo "removing $HOME/.local (only ${remain}M left)"
-              rm -rf "$HOME/.local" 2>/dev/null || true
-            fi
+            echo "=== ~/.local second-level usage ==="
+            du -d 2 -h "$HOME/.local" 2>/dev/null | sort -rh | head -12 || true
+            echo "removing $HOME/.local entirely (rebuilt on next install)"
+            rm -rf "$HOME/.local" 2>/dev/null || true
           fi
           # Where the remaining GB actually live (informational).
           echo "=== remaining top-level usage ==="
