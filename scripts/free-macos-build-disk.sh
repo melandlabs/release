@@ -32,6 +32,7 @@ if [ "$(uname -s)" != "Darwin" ]; then
 fi
 
 WORKSPACE="${GITHUB_WORKSPACE:-$PWD}"
+RUNNER_DIR="${RUNNER_DIRECTORY:-$HOME/actions-runner}"
 MOUNT="$(df -k "$WORKSPACE" | awk 'NR == 2 { print $1 }')"
 free_gb() { df -k "$MOUNT" | awk 'NR == 2 { printf "%d", $4 / 1048576 }'; }
 
@@ -57,6 +58,17 @@ add() {
     targets+=("$candidate")
   done
 }
+
+# Rust build residue from past desktop builds. Each run restores the
+# rust-cache (several GB) and then builds a fresh target/ next to it; the
+# "Drop the app bundle" steps only remove bundle/, so the target trees
+# accumulate on the runner volume and the disk creeps below the guard.
+# The cache archives live on GitHub, not here, so deleting the local
+# target trees costs one cache re-download on the next build.
+while IFS= read -r t; do
+  targets+=("$t")
+done < <(find "$RUNNER_DIR" -maxdepth 8 -type d -name target \
+          -path "*/src-tauri/target" 2>/dev/null)
 
 # Non-default Xcode copies. macos-15 selects 15.4 under /Applications/Xcode.app
 # and ships 15.0 through 16.2 alongside it; macos-14 shipped a dozen including
