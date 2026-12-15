@@ -70,6 +70,15 @@ while IFS= read -r t; do
 done < <(find "$RUNNER_DIR" -maxdepth 8 -type d -name target \
           -path "*/src-tauri/target" 2>/dev/null)
 
+# The pnpm store under ~/.local. Every desktop build re-creates it at
+# ~11 GB (the full dependency tree for apps/web), and it sits outside
+# the checkout that `git clean` resets, so it survives every build until
+# something deletes it. The next `pnpm install` re-downloads it.
+for store in "$HOME/.local/share/pnpm/store" "$HOME/Library/pnpm/store" \
+             "$HOME/.local/store"; do
+  [ -e "$store" ] && targets+=("$store")
+done
+
 # Non-default Xcode copies. macos-15 selects 15.4 under /Applications/Xcode.app
 # and ships 15.0 through 16.2 alongside it; macos-14 shipped a dozen including
 # four 26.x releases. Nothing in this workflow sets DEVELOPER_DIR or calls
