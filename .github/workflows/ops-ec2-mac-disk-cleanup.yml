@@ -88,11 +88,17 @@ jobs:
             done
             # Stale checkouts of either repo: a fresh clone is always made
             # by the next job, so the whole _work/<repo> tree is droppable.
+            # EXCEPT this job's own checkout — deleting the directory the
+            # runner processes run in makes every later step (and the job
+            # conclusion) fail with "No such file or directory".
             for repo in release alloomi; do
-              if [ -d "$RUNNER_DIR/_work/$repo" ]; then
-                echo "removing stale checkout $RUNNER_DIR/_work/$repo"
-                du -sh "$RUNNER_DIR/_work/$repo" 2>/dev/null || true
-                rm -rf "$RUNNER_DIR/_work/$repo"
+              d="$RUNNER_DIR/_work/$repo"
+              if [ -d "$d" ] && [ "$d" != "$(pwd)" ] && [ "$d" != "$(dirname "$(pwd)")" ]; then
+                echo "removing stale checkout $d"
+                du -sh "$d" 2>/dev/null || true
+                rm -rf "$d"
+              else
+                echo "keeping $d (this job's own checkout)"
               fi
             done
           fi
