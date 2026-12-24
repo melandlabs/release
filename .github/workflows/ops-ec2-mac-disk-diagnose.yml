@@ -1,0 +1,74 @@
+name: EC2 Mac disk diagnose
+
+# Read-only deep probe of the EC2 Mac runner's Data volume. The box sits at
+# ~164 Gi used while the whole users tree is ~10 Gi, so ~130 Gi lives outside
+# what the existing cleanup workflow can see or delete. This workflow only
+# measures: APFS container/volume layout, local Time Machine snapshots,
+# purgeable space, VM swapfiles, and du over the usual suspects. It deletes
+# nothing, so it is safe to run at any time; if a build is running it still
+# only reads.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ec2-mac-disk-cleanup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: probe disk consumers
+    runs-on: [self-hosted, macos-arm64]
+    timeout-minutes: 25
+    steps:
+      - name: Abort if a build is running
+        run: |
+          if pgrep -x "Runner.Worker" >/dev/null || pgrep -x csc >/dev/null; then
+            echo "A build appears to be in progress; probes still read-only, continuing anyway."
+          fi
+
+      - name: df and APFS layout
+        run: |
+          df -h
+          echo "=== APFS containers ==="
+          diskutil apfs list 2>/dev/null | grep -E "Container|Volume|Capacity In Use|Capacity Not Allocated|Capacity Allocated|Roles|Name:" | head -60
+
+      - name: Local snapshots
+        run: |
+          echo "=== tmutil localsnapshots (Data) ==="
+          tmutil listlocalsnapshots /System/Volumes/Data 2>&1 || true
+          echo "=== tmutil localsnapshots (root) ==="
+          tmutil listlocalsnapshots / 2>&1 || true
+          mount | grep -i "snap" || true
+
+      - name: Purgeable and volume info
+        run: |
+          diskutil info /System/Volumes/Data 2>/dev/null | grep -iE "purgeable|free space|container free|allocated|volume used" || true
+
+      - name: VM swapfiles
+        run: |
+          sudo ls -lh /System/Volumes/VM/ 2>/dev/null || ls -lh /System/Volumes/VM/ 2>/dev/null || true
+          sysctl vm.swapusage 2>/dev/null || true
+
+      - name: du top of Data volume (sudo)
+        run: |
+          echo "=== /System/Volumes/Data depth-1 ==="
+          sudo du -x -d 1 -h /System/Volumes/Data 2>/dev/null | sort -rh | head -20 || true
+          echo "=== /private/var depth-2 ==="
+          sudo du -x -d 2 -h /private/var 2>/dev/null | sort -rh | head -20 || true
+          echo "=== /Library depth-1 ==="
+          sudo du -x -d 1 -h /Library 2>/dev/null | sort -rh | head -10 || true
+          echo "=== /Applications ==="
+          du -sh /Applications/*.app 2>/dev/null | sort -rh | head -10 || true
+          echo "=== Spotlight index ==="
+          sudo du -sh /System/Volumes/Data/.Spotlight-V100 2>/dev/null || true
+
+      - name: Runner workspace detail
+        run: |
+          echo "=== actions-runner ==="
+          du -d 2 -h "$HOME/actions-runner" 2>/dev/null | sort -rh | head -15 || true
+          echo "=== other $HOME entries ==="
+          du -d 1 -h "$HOME" 2>/dev/null | sort -rh | head -15 || true
