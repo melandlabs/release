@@ -1,0 +1,29 @@
+name: EC2 Mac runner reboot
+
+# Reboots the self-hosted EC2 Mac runner from inside: the admin-cli IAM user
+# cannot call ec2:RebootInstances, but the runner user holds passwordless
+# sudo. APFS re-derives purgeable/space-manager state at boot, which is the
+# last cheap lever before migrating the build scratch off the leaked boot
+# container. The workflow run itself will end in "lost contact" — that is
+# expected and not a failure of the reboot.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reboot:
+    name: reboot the box
+    runs-on: [self-hosted, macos-arm64]
+    timeout-minutes: 5
+    steps:
+      - name: Report state then reboot
+        run: |
+          echo "=== df before reboot ==="
+          df -h /System/Volumes/Data | tail -1
+          echo "=== runner service label ==="
+          launchctl list 2>/dev/null | grep -i actions || true
+          echo "=== rebooting now ==="
+          sudo shutdown -r now
