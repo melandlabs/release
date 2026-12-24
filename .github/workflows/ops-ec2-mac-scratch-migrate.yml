@@ -1,0 +1,103 @@
+name: EC2 Mac scratch migration
+
+# Moves the runner's build scratch off the leaked 200 Gi boot container onto
+# the 435 Gi-empty internal disk (disk3, "InternalDisk"/"Data" volumes). The
+# boot container holds ~165 GB of phantom APFS allocation that online tools
+# cannot reclaim (mounted-volume repair is refused; the bundled fsck is older
+# than the mounted APFS version), so file pruning can never create enough
+# room. Relocating _work and ~/.local (pnpm store) gives every future build
+# real space regardless of the leak; the old locations become symlinks so no
+# workflow or script path changes.
+#
+# The runner service is stopped for the move and restarted after; if the
+# service does not come back the job fails loudly with the discovery output.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    name: move _work and ~/.local to the internal disk
+    runs-on: [self-hosted, macos-arm64]
+    timeout-minutes: 30
+    steps:
+      - name: Abort if a build is running
+        run: |
+          if pgrep -x "Runner.Worker" >/dev/null || pgrep -x csc >/dev/null; then
+            echo "A build is in progress; refusing to touch the runner."
+            exit 1
+          fi
+
+      - name: Preflight
+        run: |
+          set -x
+          df -h /System/Volumes/Data | tail -1
+          df -h /Volumes/Data | tail -1
+          echo "=== launchd services ==="
+          launchctl list 2>/dev/null | grep -i actions || true
+          echo "=== daemon plists ==="
+          ls /Library/LaunchDaemons 2>/dev/null | grep -i actions || true
+          ls "$HOME/Library/LaunchAgents" 2>/dev/null | grep -i actions || true
+
+      - name: Stop the runner service
+        run: |
+          set -x
+          if plist=$(ls /Library/LaunchDaemons/*actions* 2>/dev/null | head -1); [ -n "${plist:-}" ]; then
+            label=$(basename "$plist" .plist)
+            sudo launchctl bootout system/"$label" || true
+          fi
+          if plist=$(ls "$HOME/Library/LaunchAgents"/*actions* 2>/dev/null | head -1); [ -n "${plist:-}" ]; then
+            label=$(basename "$plist" .plist)
+            launchctl bootout gui/"$(id -u)"/"$label" || true
+          fi
+          sleep 5
+          ! pgrep -x "Runner.Listener" || { echo "runner still up"; exit 1; }
+
+      - name: Move scratch to the internal disk
+        run: |
+          set -x
+          sudo mkdir -p /Volumes/Data/actions-runner
+          # _work: all build scratch (checkouts, node_modules, Rust target,
+          # DMG output) lives here; ~18-30 GiB at rest, spikes to 60+.
+          if [ ! -L "$HOME/actions-runner/_work" ]; then
+            sudo mv "$HOME/actions-runner/_work" /Volumes/Data/actions-runner/_work
+            sudo chown -R ec2-user /Volumes/Data/actions-runner/_work || true
+            ln -s /Volumes/Data/actions-runner/_work "$HOME/actions-runner/_work"
+          fi
+          # ~/.local: the pnpm store regrows to ~10 GiB per install cycle.
+          if [ ! -L "$HOME/.local" ]; then
+            sudo mv "$HOME/.local" /Volumes/Data/actions-runner/dot-local
+            sudo chown -R ec2-user /Volumes/Data/actions-runner/dot-local || true
+            ln -s /Volumes/Data/actions-runner/dot-local "$HOME/.local"
+          fi
+          ls -ld "$HOME/actions-runner/_work" "$HOME/.local"
+          df -h /System/Volumes/Data /Volumes/Data | tail -2
+
+      - name: Restart the runner service
+        run: |
+          set -x
+          if plist=$(ls /Library/LaunchDaemons/*actions* 2>/dev/null | head -1); [ -n "${plist:-}" ]; then
+            sudo launchctl bootstrap system "$plist"
+          elif plist=$(ls "$HOME/Library/LaunchAgents"/*actions* 2>/dev/null | head -1); [ -n "${plist:-}" ]; then
+            launchctl bootstrap gui/"$(id -u)" "$plist"
+          else
+            echo "no actions plist found; cannot restart"
+            exit 1
+          fi
+
+      - name: Verify the runner came back
+        run: |
+          for i in $(seq 1 12); do
+            if launchctl list 2>/dev/null | grep -qi actions; then
+              echo "runner service present"
+              launchctl list 2>/dev/null | grep -i actions || true
+              df -h /System/Volumes/Data | tail -1
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "runner service did not come back"
+          exit 1
