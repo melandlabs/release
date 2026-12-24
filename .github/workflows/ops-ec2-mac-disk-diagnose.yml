@@ -66,6 +66,30 @@ jobs:
           echo "=== Spotlight index ==="
           sudo du -sh /System/Volumes/Data/.Spotlight-V100 2>/dev/null || true
 
+      - name: Physical disk topology
+        run: |
+          echo "=== diskutil list ==="
+          diskutil list
+          echo "=== disk4 info ==="
+          diskutil info disk4 2>/dev/null | grep -iE "Device / Media Name|Disk Size|Solid State|Virtual|Image|Protocol|Medium Type|Removable" || true
+          echo "=== full mount table ==="
+          mount
+
+      - name: Deleted-but-open files
+        run: |
+          echo "=== lsof deleted (top by size) ==="
+          sudo lsof +L1 2>/dev/null | sort -k7 -rn | head -25 || true
+
+      - name: Big files on Data volume
+        run: |
+          echo "=== files >2GB ==="
+          sudo find /System/Volumes/Data -xdev -type f -size +2G -exec ls -lh {} \; 2>/dev/null | awk '{print $5, $9}' | sort -rh | head -20 || true
+
+      - name: Verify Data volume
+        run: |
+          echo "=== diskutil verifyVolume (live check) ==="
+          diskutil verifyVolume disk5s1 2>&1 | tail -15 || true
+
       - name: Runner workspace detail
         run: |
           echo "=== actions-runner ==="
