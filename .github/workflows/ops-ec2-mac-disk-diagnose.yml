@@ -87,8 +87,17 @@ jobs:
 
       - name: Verify Data volume
         run: |
-          echo "=== diskutil verifyVolume (live check) ==="
-          diskutil verifyVolume disk5s1 2>&1 | tail -15 || true
+          echo "=== diskutil info (purgeable/alloc) ==="
+          sudo diskutil info disk5s1 2>/dev/null | grep -iE "purgeable|free space|container|allocated|used" || true
+          echo "=== sudo diskutil verifyVolume (live check) ==="
+          sudo diskutil verifyVolume disk5s1 2>&1 | tail -20 || true
+
+      - name: Online repair attempt
+        run: |
+          echo "=== sudo diskutil repairVolume disk5s1 ==="
+          sudo diskutil repairVolume disk5s1 2>&1 | tail -25 || true
+          echo "=== df after repair ==="
+          df -h /System/Volumes/Data | tail -1
 
       - name: Runner workspace detail
         run: |
