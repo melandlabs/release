@@ -21,10 +21,16 @@
 # of two hours into the build with an opaque ENOSPC.
 #
 # Usage: bash scripts/free-macos-build-disk.sh
-#   MIN_FREE_GB  required free space on the workspace volume (default 20)
+#   MIN_FREE_GB  required free space on the workspace volume (default 30)
 set -euo pipefail
 
-MIN_FREE_GB="${MIN_FREE_GB:-20}"
+# 30, not 20: a full desktop build consumes ~20 GB (Rust target tree, the
+# re-downloaded pnpm store, the Next.js caches and the DMG scratch), so a
+# box that passes a 20 GB guard with ~23 GB dies at the DMG step ~30 minutes
+# later instead of failing here in seconds (2026-12-24 on the EC2 Mac
+# runner). The guard must leave room for the build itself, not just for
+# "not yet full".
+MIN_FREE_GB="${MIN_FREE_GB:-30}"
 
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "free-macos-build-disk: no-op on $(uname -s)"
@@ -70,14 +76,20 @@ while IFS= read -r t; do
 done < <(find "$RUNNER_DIR" -maxdepth 8 -type d -name target \
           -path "*/src-tauri/target" 2>/dev/null)
 
-# The pnpm store under ~/.local. Every desktop build re-creates it at
-# ~11 GB (the full dependency tree for apps/web), and it sits outside
-# the checkout that `git clean` resets, so it survives every build until
-# something deletes it. The next `pnpm install` re-downloads it.
-for store in "$HOME/.local/share/pnpm/store" "$HOME/Library/pnpm/store" \
-             "$HOME/.local/store"; do
-  [ -e "$store" ] && targets+=("$store")
-done
+# The whole ~/.local tree on the runner. Every desktop build re-creates the
+# ~11 GB pnpm store under it (the full apps/web dependency tree), and it
+# sits outside the checkout that `git clean` resets, so it survives every
+# build until something deletes it; the next `pnpm install` re-downloads
+# it. Prune the children, not the path itself: since the 2026-12-25 scratch
+# migration ~/.local is a symlink into /Volumes/Data on the EC2 Mac runner,
+# and replacing the symlink would push the next store back onto the leaked
+# boot volume. `find -L` enumerates through that symlink; `rm -rf` on each
+# child below never touches the link. On machines where ~/.local is still a
+# plain directory this deletes exactly what the old store-path loop deleted
+# plus the rest of the regrowth.
+while IFS= read -r child; do
+  targets+=("$child")
+done < <(find -L "$HOME/.local" -mindepth 1 -maxdepth 1 2>/dev/null)
 
 # Non-default Xcode copies. macos-15 selects 15.4 under /Applications/Xcode.app
 # and ships 15.0 through 16.2 alongside it; macos-14 shipped a dozen including
