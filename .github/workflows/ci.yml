@@ -681,8 +681,13 @@ jobs:
           # signs on this machine; see the run block above.
           APPLE_CERTIFICATE_VALUE: "${{ secrets.ED_APPLE_CERTIFICATE }}"
           APPLE_CERTIFICATE_PASSWORD_VALUE: "${{ secrets.ED_APPLE_CERTIFICATE_PASSWORD }}"
-          APPLE_SIGNING_IDENTITY: "${{ secrets.ED_APPLE_SIGNING_IDENTITY }}"
-          SIGNING_IDENTITY: "${{ secrets.ED_APPLE_SIGNING_IDENTITY }}"
+          APPLE_SIGNING_IDENTITY: "-"
+          # Ad-hoc identity: this test branch runs on a hosted runner without
+          # the signing keychain, and tauri's bundler codesigns unconditionally
+          # on Apple silicon — passing the real identity string here made
+          # codesign fail with "no identity found" after a fully successful
+          # build (run 52482325867).
+          SIGNING_IDENTITY: "-"
           SKIP_SIGNING: 'true'
 
       - name: Save Next.js build cache
