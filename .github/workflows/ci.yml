@@ -120,7 +120,7 @@ jobs:
     # which changes here, so the pnpm store and Rust target caches survive.
     if: ${{ (!inputs.only_job && !inputs.only_jobs) || inputs.only_job == 'ci-alloomi-macos-arm64' || contains(format(',{0},', inputs.only_jobs), ',ci-alloomi-macos-arm64,') }}
     runs-on: macos-latest
-    timeout-minutes: 75
+    timeout-minutes: 240
     env:
       # Test branch only: signing and notarization are skipped so no
       # certificate reaches the hosted runner and the run measures the
