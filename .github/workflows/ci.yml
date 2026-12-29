@@ -869,8 +869,11 @@ jobs:
       - name: Create DMG (beautified, from signed app)
         env:
           # Build-step env is scoped per-step, so re-inject the identity used
-          # to sign the DMG container itself.
-          APPLE_SIGNING_IDENTITY: "${{ secrets.ED_APPLE_SIGNING_IDENTITY }}"
+          # to sign the DMG container itself. Ad-hoc on this branch: the
+          # hosted runner has no real identity in its keychain, and a real
+          # identity string here failed the very last step after a fully
+          # successful build (run 52504523154, "no identity found").
+          APPLE_SIGNING_IDENTITY: "-"
         run: |
           APP_DIR_NAME="Alloomi.app"
           # The CN bundle ships as "Alloomi CN.app" (different productName,
