@@ -119,7 +119,8 @@ jobs:
     # Cache keys carry only runner.os + runner.arch (macOS / ARM64), neither of
     # which changes here, so the pnpm store and Rust target caches survive.
     if: ${{ (!inputs.only_job && !inputs.only_jobs) || inputs.only_job == 'ci-alloomi-macos-arm64' || contains(format(',{0},', inputs.only_jobs), ',ci-alloomi-macos-arm64,') }}
-    runs-on: [self-hosted, macos-arm64]
+    runs-on: macos-latest
+    timeout-minutes: 240
     env:
       SKIP_SIGNING: 'false'
       # Turbopack is off again. Its Rust backend panics in the middle of the
@@ -146,6 +147,31 @@ jobs:
     steps:
       - name: Checkout release repo
         uses: actions/checkout@v4
+
+      - name: Hosted runner probe (disk, memory, swap)
+        # Test branch only. Records what a GitHub-hosted macOS runner offers
+        # and whether swap can be switched on from inside the guest, which is
+        # the question this run exists to answer.
+        run: |
+          sw_vers
+          echo "cpu: $(sysctl -n machdep.cpu.brand_string) x $(sysctl -n hw.ncpu)"
+          sysctl -n hw.memsize | awk '{printf "physical: %d MB\n", $1 / 1048576}'
+          echo "--- sip / boot-args"
+          csrutil status
+          nvram boot-args 2>/dev/null || echo "(no boot-args)"
+          echo "--- swap before"
+          sysctl vm.swapusage
+          echo "--- swap directory"
+          ls -la /private/var/vm/ 2>&1 | head -10
+          echo "--- ways to add swap on this image"
+          command -v dynamic_pager || echo "no dynamic_pager binary"
+          ls /System/Library/LaunchDaemons 2>/dev/null | grep -i pager || echo "no dynamic_pager daemon"
+          echo "--- writable volumes"
+          df -h | grep -E "^/dev/disk|Filesystem" | head -8
+          echo "--- memory"
+          memory_pressure 2>/dev/null | tail -3
+          echo "--- disk before pruning"
+          df -h "$GITHUB_WORKSPACE"
 
       - name: Free runner disk space
         # Before the clone and the installs: the stock image ships a dozen
@@ -653,6 +679,11 @@ jobs:
           APPLE_CERTIFICATE_VALUE: "${{ secrets.ED_APPLE_CERTIFICATE }}"
           APPLE_CERTIFICATE_PASSWORD_VALUE: "${{ secrets.ED_APPLE_CERTIFICATE_PASSWORD }}"
           APPLE_SIGNING_IDENTITY: "${{ secrets.ED_APPLE_SIGNING_IDENTITY }}"
+          # Ad-hoc identity: this test branch runs on a hosted runner without
+          # the signing keychain, and tauri's bundler codesigns unconditionally
+          # on Apple silicon — passing the real identity string here made
+          # codesign fail with "no identity found" after a fully successful
+          # build (run 52482325867).
           SIGNING_IDENTITY: "${{ secrets.ED_APPLE_SIGNING_IDENTITY }}"
           SKIP_SIGNING: 'false'
 
@@ -835,7 +866,10 @@ jobs:
       - name: Create DMG (beautified, from signed app)
         env:
           # Build-step env is scoped per-step, so re-inject the identity used
-          # to sign the DMG container itself.
+          # to sign the DMG container itself. Ad-hoc on this branch: the
+          # hosted runner has no real identity in its keychain, and a real
+          # identity string here failed the very last step after a fully
+          # successful build (run 52504523154, "no identity found").
           APPLE_SIGNING_IDENTITY: "${{ secrets.ED_APPLE_SIGNING_IDENTITY }}"
         run: |
           APP_DIR_NAME="Alloomi.app"
