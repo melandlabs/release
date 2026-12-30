@@ -122,10 +122,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 240
     env:
-      # Test branch only: signing and notarization are skipped so no
-      # certificate reaches the hosted runner and the run measures the
-      # build alone.
-      SKIP_SIGNING: 'true'
+      SKIP_SIGNING: 'false'
       # Turbopack is off again. Its Rust backend panics in the middle of the
       # compile -- "Dependency tracking is disabled so invalidation is not
       # allowed" -- and takes the whole build down with it. That is an
@@ -681,14 +678,14 @@ jobs:
           # signs on this machine; see the run block above.
           APPLE_CERTIFICATE_VALUE: "${{ secrets.ED_APPLE_CERTIFICATE }}"
           APPLE_CERTIFICATE_PASSWORD_VALUE: "${{ secrets.ED_APPLE_CERTIFICATE_PASSWORD }}"
-          APPLE_SIGNING_IDENTITY: "-"
+          APPLE_SIGNING_IDENTITY: "${{ secrets.ED_APPLE_SIGNING_IDENTITY }}"
           # Ad-hoc identity: this test branch runs on a hosted runner without
           # the signing keychain, and tauri's bundler codesigns unconditionally
           # on Apple silicon — passing the real identity string here made
           # codesign fail with "no identity found" after a fully successful
           # build (run 52482325867).
-          SIGNING_IDENTITY: "-"
-          SKIP_SIGNING: 'true'
+          SIGNING_IDENTITY: "${{ secrets.ED_APPLE_SIGNING_IDENTITY }}"
+          SKIP_SIGNING: 'false'
 
       - name: Save Next.js build cache
         # Right after the build so a later verify/sign failure keeps it. Even a
@@ -873,7 +870,7 @@ jobs:
           # hosted runner has no real identity in its keychain, and a real
           # identity string here failed the very last step after a fully
           # successful build (run 52504523154, "no identity found").
-          APPLE_SIGNING_IDENTITY: "-"
+          APPLE_SIGNING_IDENTITY: "${{ secrets.ED_APPLE_SIGNING_IDENTITY }}"
         run: |
           APP_DIR_NAME="Alloomi.app"
           # The CN bundle ships as "Alloomi CN.app" (different productName,
